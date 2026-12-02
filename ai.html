@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>In-Memory GitHub Repo Host & Editor</title>
+  <!-- Load JSZip from CDN to unzip in memory -->
+  <script src="https://cloudflare.com"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; height: 100vh; background: #1e1e1e; color: #ddd; }
+    header { display: flex; gap: 10px; padding: 10px; background: #252526; border-bottom: 1px solid #333; }
+    input { padding: 6px 10px; background: #3c3c3c; border: 1px solid #555; color: #fff; border-radius: 4px; }
+    button { padding: 6px 14px; background: #0e639c; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+    button:hover { background: #1177bb; }
+    button.run { background: #2ea043; }
+    main { display: flex; flex: 1; overflow: hidden; }
+    #sidebar { width: 250px; background: #252526; border-right: 1px solid #333; overflow-y: auto; padding: 10px; }
+    .file-item { padding: 4px 8px; cursor: pointer; font-size: 13px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-item:hover { background: #2a2d2e; }
+    .file-item.active { background: #37373d; color: #fff; font-weight: bold; }
+    #editor-pane { flex: 1; display: flex; flex-direction: column; border-right: 1px solid #333; }
+    #editor { flex: 1; width: 100%; background: #1e1e1e; color: #d4d4d4; border: none; padding: 12px; font-family: monospace; font-size: 14px; resize: none; outline: none; }
+    #preview-pane { flex: 1; background: #fff; display: flex; flex-direction: column; }
+    iframe { flex: 1; border: none; width: 100%; height: 100%; }
+    .pane-header { padding: 6px 12px; background: #2d2d2d; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <input type="text" id="repoInput" value="owner/repo" placeholder="owner/repo (e.g. tailwindlabs/heroicons)" style="width: 260px;">
+  <input type="text" id="branchInput" value="main" placeholder="branch (e.g. main)" style="width: 100px;">
+  <button onclick="loadRepo()">1. Download & Unzip</button>
+  <button class="run" onclick="renderPreview()">2. Save & Run Host</button>
+  <span id="status" style="align-self: center; font-size: 13px; color: #aaa;"></span>
+</header>
+
+<main>
+  <div id="sidebar"><div style="color:#777; font-size:13px;">No files loaded</div></div>
+  <div id="editor-pane">
+    <div class="pane-header" id="currentFileLabel">Editor</div>
+    <textarea id="editor" placeholder="Select a file to edit..." oninput="updateMemoryFile()"></textarea>
+  </div>
+  <div id="preview-pane">
+    <div class="pane-header">Live In-Memory Host (index.html)</div>
+    <iframe id="previewFrame"></iframe>
+  </div>
+</main>
+
+<script>
+  // Virtual File System stored in memory: { "path/to/file.js": { content: string|Uint8Array, isBinary: boolean } }
+  const vfs = {};
+  let activeFile = null;
+
+  const setStatus = (msg) => document.getElementById('status').textContent = msg;
+
+  // 1. Download GitHub Repo ZIP and extract into memory
+  async function loadRepo() {
+    const repo = document.getElementById('repoInput').value.trim();
+    const branch = document.getElementById('branchInput').value.trim() || 'main';
+    if (!repo.includes('/')) return alert('Use format: owner/repo');
+
+    setStatus('Downloading ZIP...');
+    // GitHub's codeload endpoint supports CORS for public repos!
+    const zipUrl = `https://github.com{repo}/zip/refs/heads/${branch}`;
+
+    try {
+      const response = await fetch(zipUrl);
+      if (!response.ok) throw new Error(`HTTP ${response.status} - Check repo name or branch`);
+      
+      const arrayBuffer = await response.arrayBuffer();
+      setStatus('Unzipping in memory...');
+      
+      const zip = await JSZip.loadAsync(arrayBuffer);
+      
+      // Clear previous VFS
+      for (const key in vfs) delete vfs[key];
+
+      // GitHub zips wrap everything in a root folder like "repo-main/". We strip that prefix.
+      const entries = Object.keys(zip.files);
+      const rootPrefix = entries[0].split('/')[0] + '/';
+
+      for (const filename of entries) {
+        const fileObj = zip.files[filename];
+        if (fileObj.dir) continue;
+
+        const cleanPath = filename.startsWith(rootPrefix) ? filename.slice(rootPrefix.length) : filename;
+        const isBinary = /\.(png|jpg|jpeg|gif|ico|woff2?|ttf|eot|mp4|webm|pdf)$/i.test(cleanPath);
+
+        vfs[cleanPath] = {
+          isBinary,
+          content: isBinary ? await fileObj.async('uint8array') : await fileObj.async('string')
+        };
+      }
+
+      renderFileTree();
+      setStatus(`Loaded ${Object.keys(vfs).length} files into memory.`);
+      
+      // Auto-open index.html if present
+      if (vfs['index.html']) {
+        openFile('index.html');
+        renderPreview();
+      }
+    } catch (err) {
+      console.error(err);
+      setStatus(`Error: ${err.message}`);
+    }
+  }
+
+  // 2. Render Sidebar File Tree
+  function renderFileTree() {
+    const sidebar = document.getElementById('sidebar');
+    sidebar.innerHTML = '';
+    Object.keys(vfs).sort().forEach(path => {
+      const div = document.createElement('div');
+      div.className = 'file-item' + (path === activeFile ? ' active' : '');
+      div.textContent = path;
+      div.onclick = () => openFile(path);
+      sidebar.appendChild(div);
+    });
+  }
+
+  // 3. Load file into Editor
+  function openFile(path) {
+    activeFile = path;
+    renderFileTree();
+    document.getElementById('currentFileLabel').textContent = `Editing: ${path}`;
+    const editor = document.getElementById('editor');
+    
+    if (vfs[path].isBinary) {
+      editor.value = '[Binary file - cannot edit as text]';
+      editor.disabled = true;
+    } else {
+      editor.value = vfs[path].content;
+      editor.disabled = false;
+    }
+  }
+
+  // 4. Sync Editor changes back to VFS memory
+  function updateMemoryFile() {
+    if (activeFile && vfs[activeFile] && !vfs[activeFile].isBinary) {
+      vfs[activeFile].content = document.getElementById('editor').value;
+    }
+  }
+
+  // 5. "Host" the VFS by converting assets to Blob URLs and rewriting index.html
+  function renderPreview() {
+    if (!vfs['index.html']) {
+      return alert('No index.html found in the root of this repository.');
+    }
+
+    // Create Blob URLs for every file in memory
+    const blobUrls = {};
+    for (const [path, file] of Object.entries(vfs)) {
+      if (path === 'index.html') continue;
+      const mime = getMimeType(path);
+      const blob = new Blob([file.content], { type: mime });
+      blobUrls[path] = URL.createObjectURL(blob);
+    }
+
+    // Rewrite relative paths in CSS files (e.g. url('./font.woff'))
+    for (const [path, file] of Object.entries(vfs)) {
+      if (path.endsWith('.css')) {
+        let cssText = file.content;
+        for (const [assetPath, bUrl] of Object.entries(blobUrls)) {
+          const fileName = assetPath.split('/').pop();
+          cssText = cssText.replaceAll(fileName, bUrl);
+        }
+        blobUrls[path] = URL.createObjectURL(new Blob([cssText], { type: 'text/css' }));
+      }
+    }
+
+    // Rewrite relative src/href attributes in index.html to point to Blob URLs
+    let html = vfs['index.html'].content;
+    for (const [path, bUrl] of Object.entries(blobUrls)) {
+      // Matches "./path", "/path", or "path" inside quotes
+      const escapedPath = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(["'])(\\.\\/|\\/)?${escapedPath}\\1`, 'g');
+      html = html.replace(regex, `$1${bUrl}$1`);
+    }
+
+    const indexBlob = new Blob([html], { type: 'text/html' });
+    document.getElementById('previewFrame').src = URL.createObjectURL(indexBlob);
+    setStatus('Preview updated from memory.');
+  }
+
+  function getMimeType(path) {
+    if (path.endsWith('.js')) return 'application/javascript';
+    if (path.endsWith('.css')) return 'text/css';
+    if (path.endsWith('.html')) return 'text/html';
+    if (path.endsWith('.json')) return 'application/json';
+    if (path.endsWith('.svg')) return 'image/svg+xml';
+    if (path.endsWith('.png')) return 'image/png';
+    if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'image/jpeg';
+    return 'text/plain';
+  }
+</script>
+
+</body>
+</html>
