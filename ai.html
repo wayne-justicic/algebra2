@@ -8,11 +8,12 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
     body { display: flex; flex-direction: column; height: 100vh; background: #1e1e1e; color: #ddd; }
-    header { display: flex; gap: 10px; padding: 10px; background: #252526; border-bottom: 1px solid #333; }
+    header { display: flex; gap: 10px; padding: 10px; background: #252526; border-bottom: 1px solid #333; align-items: center; }
     input { padding: 6px 10px; background: #3c3c3c; border: 1px solid #555; color: #fff; border-radius: 4px; }
     button { padding: 6px 14px; background: #0e639c; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
     button:hover { background: #1177bb; }
     button.run { background: #2ea043; }
+    button.run:hover { background: #3fb950; }
     main { display: flex; flex: 1; overflow: hidden; }
     #sidebar { width: 250px; background: #252526; border-right: 1px solid #333; overflow-y: auto; padding: 10px; }
     .file-item { padding: 4px 8px; cursor: pointer; font-size: 13px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -22,17 +23,17 @@
     #editor { flex: 1; width: 100%; background: #1e1e1e; color: #d4d4d4; border: none; padding: 12px; font-family: monospace; font-size: 14px; resize: none; outline: none; }
     #preview-pane { flex: 1; background: #fff; display: flex; flex-direction: column; }
     iframe { flex: 1; border: none; width: 100%; height: 100%; }
-    .pane-header { padding: 6px 12px; background: #2d2d2d; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .pane-header { padding: 6px 12px; background: #2d2d2d; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #ccc; }
   </style>
 </head>
 <body>
 
 <header>
-  <input type="text" id="repoInput" value="owner/repo" placeholder="owner/repo (e.g. tailwindlabs/heroicons)" style="width: 260px;">
-  <input type="text" id="branchInput" value="main" placeholder="branch (e.g. main)" style="width: 100px;">
+  <input type="text" id="repoInput" value="mdn/beginner-html-site-styled" placeholder="owner/repo or https://github.com" style="width: 310px;">
+  <input type="text" id="branchInput" value="" placeholder="branch (auto)" style="width: 110px;">
   <button onclick="loadRepo()">1. Download & Unzip</button>
   <button class="run" onclick="renderPreview()">2. Save & Run Host</button>
-  <span id="status" style="align-self: center; font-size: 13px; color: #aaa;"></span>
+  <span id="status" style="font-size: 13px; color: #aaa;"></span>
 </header>
 
 <main>
@@ -54,29 +55,46 @@
 
   const setStatus = (msg) => document.getElementById('status').textContent = msg;
 
-  // 1. Download GitHub Repo ZIP and extract into memory
+  // 1. Download GitHub Repo ZIP via CORS-enabled API and extract into memory
   async function loadRepo() {
-    const repo = document.getElementById('repoInput').value.trim();
-    const branch = document.getElementById('branchInput').value.trim() || 'main';
-    if (!repo.includes('/')) return alert('Use format: owner/repo');
+    let input = document.getElementById('repoInput').value.trim();
+    const branch = document.getElementById('branchInput').value.trim();
 
-    setStatus('Downloading ZIP...');
-    // GitHub's codeload endpoint supports CORS for public repos!
-    const zipUrl = `https://github.com{repo}/zip/refs/heads/${branch}`;
+    // Allow pasting full GitHub URLs by extracting "owner/repo"
+    input = input.replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/, '').replace(/\/$/, '');
+    const parts = input.split('/');
+    if (parts.length < 2) return alert('Enter "owner/repo" or a valid GitHub URL');
+    const repo = `${parts[0]}/${parts[1]}`;
+
+    setStatus('Fetching repository info...');
 
     try {
+      // Auto-detect default branch (main vs master) if branch field is empty
+      let targetBranch = branch;
+      if (!targetBranch) {
+        const metaRes = await fetch(`https://github.com{repo}`);
+        if (!metaRes.ok) throw new Error(`Repo not found (${metaRes.status})`);
+        const meta = await metaRes.json();
+        targetBranch = meta.default_branch;
+        document.getElementById('branchInput').value = targetBranch;
+      }
+
+      setStatus(`Downloading ${repo} (${targetBranch})...`);
+
+      // Use ://github.com zipball endpoint (supports CORS from file:// and localhost)
+      const zipUrl = `https://github.com{repo}/zipball/${targetBranch}`;
       const response = await fetch(zipUrl);
-      if (!response.ok) throw new Error(`HTTP ${response.status} - Check repo name or branch`);
-      
+      if (!response.ok) throw new Error(`HTTP ${response.status} - Check repo or branch name`);
+
       const arrayBuffer = await response.arrayBuffer();
       setStatus('Unzipping in memory...');
-      
+
       const zip = await JSZip.loadAsync(arrayBuffer);
-      
+
       // Clear previous VFS
       for (const key in vfs) delete vfs[key];
 
-      // GitHub zips wrap everything in a root folder like "repo-main/". We strip that prefix.
+      // Strip the top-level "owner-repo-hash/" folder GitHub adds to zipballs
       const entries = Object.keys(zip.files);
       const rootPrefix = entries[0].split('/')[0] + '/';
 
@@ -94,12 +112,15 @@
       }
 
       renderFileTree();
-      setStatus(`Loaded ${Object.keys(vfs).length} files into memory.`);
-      
-      // Auto-open index.html if present
+      setStatus(`Loaded ${Object.keys(vfs).length} files from ${repo}.`);
+
+      // Auto-open and run index.html if found in the root
       if (vfs['index.html']) {
         openFile('index.html');
         renderPreview();
+      } else {
+        document.getElementById('currentFileLabel').textContent = 'Editor (no root index.html found)';
+        document.getElementById('editor').value = '';
       }
     } catch (err) {
       console.error(err);
@@ -115,6 +136,7 @@
       const div = document.createElement('div');
       div.className = 'file-item' + (path === activeFile ? ' active' : '');
       div.textContent = path;
+      div.title = path;
       div.onclick = () => openFile(path);
       sidebar.appendChild(div);
     });
@@ -126,7 +148,7 @@
     renderFileTree();
     document.getElementById('currentFileLabel').textContent = `Editing: ${path}`;
     const editor = document.getElementById('editor');
-    
+
     if (vfs[path].isBinary) {
       editor.value = '[Binary file - cannot edit as text]';
       editor.disabled = true;
@@ -158,7 +180,7 @@
       blobUrls[path] = URL.createObjectURL(blob);
     }
 
-    // Rewrite relative paths in CSS files (e.g. url('./font.woff'))
+    // Rewrite relative paths inside CSS files (e.g. url('./font.woff'))
     for (const [path, file] of Object.entries(vfs)) {
       if (path.endsWith('.css')) {
         let cssText = file.content;
@@ -173,7 +195,6 @@
     // Rewrite relative src/href attributes in index.html to point to Blob URLs
     let html = vfs['index.html'].content;
     for (const [path, bUrl] of Object.entries(blobUrls)) {
-      // Matches "./path", "/path", or "path" inside quotes
       const escapedPath = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(`(["'])(\\.\\/|\\/)?${escapedPath}\\1`, 'g');
       html = html.replace(regex, `$1${bUrl}$1`);
