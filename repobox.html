@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RepoBox</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#e9eef2;--pn:#fff;--tx:#18232b;--mu:#66767f;--bd:#cfd8de;--ac:#0b7a75;--ac2:#d8f1ee;--ct:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#11171c;--pn:#182027;--tx:#e3ecf0;--mu:#8b9ba4;--bd:#2a353d;--ac:#5fd3c9;--ac2:#183a3a;--ct:#0b1114}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:13px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--tx);display:flex;flex-direction:column}
+.mono,#ed,#gut{font:12.5px/1.6 ui-monospace,"Cascadia Code",Menlo,Consolas,monospace}
+header{display:flex;gap:8px;align-items:center;padding:10px 12px;background:var(--pn);border-bottom:1px solid var(--bd);flex-wrap:wrap}
+header b{font-size:15px;letter-spacing:-.2px;margin-right:6px}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,.f:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+button.p{background:var(--ac);color:var(--ct);border-color:var(--ac);font-weight:600}
+#url{flex:1;min-width:200px}
+#st{padding:4px 12px;color:var(--mu);font-size:12px;border-bottom:1px solid var(--bd);background:var(--pn)}
+main{flex:1;display:flex;min-height:0;position:relative}
+aside{width:270px;display:flex;flex-direction:column;border-right:1px solid var(--bd);background:var(--pn);min-height:0}
+aside input{margin:8px}
+#tree{flex:1;overflow:auto;padding:0 6px 10px}
+details>details,details>a{margin-left:12px}
+summary{cursor:pointer;padding:2px 4px;border-radius:4px}summary:hover,.f:hover{background:var(--bg)}
+.f{display:block;padding:2px 6px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f.on{background:var(--ac2);color:var(--ac);font-weight:600}
+#work{flex:1;display:flex;flex-direction:column;min-width:0}
+#bar{display:flex;gap:6px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--bd);background:var(--pn)}
+#path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#edw{flex:1;display:flex;min-height:0;background:var(--pn)}
+#gut{margin:0;padding:10px 8px;text-align:right;color:var(--mu);overflow:hidden;user-select:none;min-width:44px;border-right:1px solid var(--bd)}
+#ed{flex:1;border:0;border-radius:0;resize:none;padding:10px;white-space:pre;overflow:auto;background:transparent;tab-size:2}
+#pv{flex:1;display:flex;align-items:center;justify-content:center;color:var(--mu);overflow:auto;padding:16px}
+#pv img{max-width:100%;max-height:100%}
+#hostp{position:absolute;inset:0;background:var(--pn);display:flex;flex-direction:column;z-index:5}
+#hostp iframe{flex:1;border:0;background:#fff}
+#drop{margin:auto;text-align:center;color:var(--mu);max-width:380px;padding:20px}
+dialog{background:var(--pn);color:var(--tx);border:1px solid var(--bd);border-radius:10px;max-width:460px;padding:18px}
+dialog::backdrop{background:#0008}dialog h3{margin:0 0 4px}dialog p{color:var(--mu);margin:4px 0 10px}
+dialog label{display:block;margin:6px 0}dialog input[type=text]{width:100%}
+hr{border:0;border-top:1px solid var(--bd);margin:14px 0}
+@media(max-width:700px){aside{width:100%;max-height:35vh}main{flex-direction:column}}
+</style></head><body>
+<header>
+<b>RepoBox</b>
+<input id="url" placeholder="owner/repo or https://github.com/owner/repo/tree/branch" spellcheck="false">
+<button class="p" id="get">Download repo</button>
+<button id="up">Open .zip</button><input type="file" id="zf" accept=".zip" hidden>
+<button id="rw">Rewrite links</button>
+<select id="hs" title="HTML file to host"></select>
+<button id="run">Host</button><button id="tab">Host in tab</button>
+<button id="zip">Save as .zip</button>
+</header>
+<div id="st">Nothing loaded yet.</div>
+<main>
+<aside><input id="q" placeholder="Filter files"><div id="tree"></div>
+<div style="padding:6px 10px;border-top:1px solid var(--bd);display:flex;gap:6px;align-items:center"><button id="nf">New file</button><span id="meta" style="color:var(--mu)"></span></div></aside>
+<section id="work">
+<div id="bar"><span id="path" class="mono">No file open</span>
+<button id="rn">Rename</button><button id="dlf">Download</button><button id="rm">Delete</button><button class="p" id="sv">Save</button></div>
+<div id="edw" hidden><pre id="gut"></pre><textarea id="ed" spellcheck="false" wrap="off"></textarea></div>
+<div id="pv"><div id="drop">Enter a GitHub repo above, or drop a .zip here. Files stay in this tab's memory and are gone when you close it, so save a .zip before leaving.</div></div>
+</section>
+<div id="hostp" hidden><div id="bar"><span id="hpath" class="mono" style="flex:1"></span><span style="color:var(--mu)">Runs the repo's own code, so only host repos you trust.</span><button id="hx">Close</button></div><iframe id="fr"></iframe></div>
+</main>
+<dialog id="dlg">
+<h3>Rewrite links</h3>
+<p>Edits the files in memory. Use it when a web app expects to live at a server root or under a path like /repo-name/.</p>
+<button class="p" id="r1">Make /absolute links relative</button>
+<p>Rewrites src, href, url() and import paths in HTML, CSS and JS that point at files in this repo, including GitHub Pages prefixes.</p>
+<hr>
+<label>Find<input type="text" id="fi" class="mono"></label>
+<label>Replace with<input type="text" id="rp" class="mono"></label>
+<label><input type="checkbox" id="rx"> Regular expression</label>
+<button id="r2">Replace in all text files</button>
+<hr><button id="dc">Close</button>
+</dialog>
+<script>
+const $=s=>document.querySelector(s),enc=new TextEncoder(),dec=new TextDecoder();
+let FILES=new Map(),cur=null,dirty=false,name='repo';
+const TEXT=/\.(html?|css|m?js|jsx|tsx?|json|md|txt|svg|xml|ya?ml|toml|csv|map|vue|svelte|ini|env|gitignore|webmanifest)$/i;
+const MIME={html:'text/html',htm:'text/html',css:'text/css',js:'text/javascript',mjs:'text/javascript',json:'application/json',svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',ico:'image/x-icon',woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',mp3:'audio/mpeg',mp4:'video/mp4',wasm:'application/wasm',txt:'text/plain',xml:'application/xml'};
+const ext=p=>(p.split('.').pop()||'').toLowerCase(),mime=p=>MIME[ext(p)]||'application/octet-stream';
+const isText=(p,b)=>TEXT.test(p)||!b.subarray(0,512).includes(0);
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const st=m=>$('#st').textContent=m;
+const dl=(b,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()};
+const N=a=>{const o=[];for(const s of a){if(s==='..')o.pop();else if(s&&s!=='.')o.push(s)}return o.join('/')};
+const rel=(f,t)=>{const a=f.split('/').slice(0,-1),b=t.split('/');while(a.length&&b.length>1&&a[0]===b[0]){a.shift();b.shift()}return(a.length?'../'.repeat(a.length):'./')+b.join('/')};
+
+/* ---------- load ---------- */
+async function loadZip(buf,n){
+ const z=await JSZip.loadAsync(buf),names=Object.keys(z.files).filter(k=>!z.files[k].dir);
+ const first=names[0].split('/')[0]+'/',top=names.every(k=>k.startsWith(first))?first:'';
+ FILES=new Map();
+ for(const k of names)FILES.set(k.slice(top.length),await z.files[k].async('uint8array'));
+ name=n;cur=null;dirty=false;$('#edw').hidden=true;$('#pv').hidden=false;
+ $('#pv').innerHTML='<div id="drop">Pick a file from the list to view or edit it.</div>';$('#path').textContent='No file open';
+ render();st(`Loaded ${FILES.size} files from ${n} into memory.`);
+}
+async function fetchRepo(){
+ const m=$('#url').value.trim().replace(/\.git$/,'').replace(/\/$/,'').match(/(?:github\.com\/)?([\w.-]+)\/([\w.-]+)(?:\/tree\/([^?#]+))?/);
+ if(!m)return st('Enter a repo as owner/repo or paste its GitHub URL.');
+ const [,o,r,b]=m,urls=[`https://codeload.github.com/${o}/${r}/zip/${b?'refs/heads/'+b:'HEAD'}`,`https://api.github.com/repos/${o}/${r}/zipball/${b||''}`];
+ st('Downloading…');
+ for(const u of urls){try{const res=await fetch(u);if(res.ok)return await loadZip(await res.arrayBuffer(),r)}catch(e){}}
+ st('Download failed. Check the name (private repos are not supported) or your connection, or use Open .zip instead.');
+}
+$('#get').onclick=fetchRepo;$('#url').onkeydown=e=>e.key=='Enter'&&fetchRepo();
+$('#up').onclick=()=>$('#zf').click();
+$('#zf').onchange=async e=>{const f=e.target.files[0];if(f)await loadZip(await f.arrayBuffer(),f.name.replace(/\.zip$/i,''))};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',async e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&/\.zip$/i.test(f.name))await loadZip(await f.arrayBuffer(),f.name.replace(/\.zip$/i,''))});
+
+/* ---------- browse ---------- */
+function render(){
+ const q=$('#q').value.toLowerCase(),root={};
+ for(const p of [...FILES.keys()].sort()){if(q&&!p.toLowerCase().includes(q))continue;let n=root;const s=p.split('/');s.forEach((x,i)=>{if(i==s.length-1)n[x]=p;else n=n[x]=n[x]||{}})}
+ const h=(o,d)=>Object.keys(o).sort((a,b)=>(typeof o[b]=='object')-(typeof o[a]=='object')||a.localeCompare(b)).map(k=>typeof o[k]=='object'?`<details ${q||d<1?'open':''}><summary>${esc(k)}</summary>${h(o[k],d+1)}</details>`:`<a class="f${o[k]==cur?' on':''}" tabindex="0" data-p="${esc(o[k])}">${esc(k)}</a>`).join('');
+ $('#tree').innerHTML=h(root,0);
+ const pages=[...FILES.keys()].filter(p=>/\.html?$/i.test(p)).sort((a,b)=>a.split('/').length-b.split('/').length||(b=='index.html')-(a=='index.html'));
+ $('#hs').innerHTML=pages.map(p=>`<option>${esc(p)}</option>`).join('');
+ $('#meta').textContent=FILES.size+' files';
+}
+$('#q').oninput=render;
+$('#tree').onclick=e=>{const a=e.target.closest('a');if(a)open(a.dataset.p)};
+$('#tree').onkeydown=e=>{if(e.key=='Enter'&&e.target.dataset.p)open(e.target.dataset.p)};
+
+function gut(){const n=$('#ed').value.split('\n').length;$('#gut').textContent=Array.from({length:n},(_,i)=>i+1).join('\n')}
+function open(p,force){
+ if(!force&&dirty&&!confirm('Discard unsaved changes to '+cur+'?'))return;
+ cur=p;dirty=false;const b=FILES.get(p),pv=$('#pv');
+ $('#path').textContent=p;
+ if(isText(p,b)){$('#edw').hidden=true;pv.hidden=true;$('#edw').hidden=false;$('#ed').value=dec.decode(b);gut();$('#ed').scrollTop=0}
+ else{$('#edw').hidden=true;pv.hidden=false;pv.innerHTML=/^image\//.test(mime(p))?`<img alt="">`:`<div>Binary file, ${b.length.toLocaleString()} bytes. Use Download to save it.</div>`;
+  if(pv.firstChild.tagName=='IMG')pv.firstChild.src=URL.createObjectURL(new Blob([b],{type:mime(p)}))}
+ render();
+}
+$('#ed').oninput=()=>{dirty=true;$('#path').textContent=cur+' •';gut()};
+$('#ed').onscroll=()=>$('#gut').scrollTop=$('#ed').scrollTop;
+$('#ed').onkeydown=e=>{if(e.key=='Tab'){e.preventDefault();e.target.setRangeText('  ',e.target.selectionStart,e.target.selectionEnd,'end');$('#ed').oninput()}};
+function save(){if(!cur||$('#edw').hidden)return;FILES.set(cur,enc.encode($('#ed').value));dirty=false;$('#path').textContent=cur;st('Saved '+cur+' to memory.')}
+$('#sv').onclick=save;
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key=='s'){e.preventDefault();save()}});
+$('#nf').onclick=()=>{const p=(prompt('New file path (folders allowed, e.g. src/app.js)')||'').trim().replace(/^\/+/,'');if(!p)return;if(FILES.has(p))return st(p+' already exists.');FILES.set(p,new Uint8Array());open(p,true)};
+$('#rn').onclick=()=>{if(!cur)return;const p=(prompt('New path',cur)||'').trim();if(!p||p==cur)return;if(FILES.has(p))return st(p+' already exists.');FILES.set(p,FILES.get(cur));FILES.delete(cur);open(p,true)};
+$('#rm').onclick=()=>{if(!cur||!confirm('Delete '+cur+'?'))return;FILES.delete(cur);cur=null;dirty=false;$('#edw').hidden=true;$('#pv').hidden=false;$('#pv').innerHTML='<div>File deleted.</div>';$('#path').textContent='No file open';render()};
+$('#dlf').onclick=()=>cur&&dl(new Blob([FILES.get(cur)],{type:mime(cur)}),cur.split('/').pop());
+$('#zip').onclick=async()=>{if(!FILES.size)return;save();const z=new JSZip();FILES.forEach((b,p)=>z.file(p,b));st('Building zip…');dl(await z.generateAsync({type:'blob'}),name+'.zip');st('Saved '+name+'.zip')};
+
+/* ---------- link rewriting ---------- */
+function resolve(f,v){
+ if(!v||/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(v))return null;
+ let p=v.split(/[?#]/)[0];try{p=decodeURIComponent(p)}catch(e){}
+ const abs=p[0]=='/',c=[N([...(abs?[]:f.split('/').slice(0,-1)),...p.split('/')])];
+ if(abs)c.push(N(p.split('/').slice(2)));
+ for(const x of c)for(const s of ['','.html','.js','.mjs','/index.html','/index.js']){const k=x?x+s:s.replace(/^\//,'');if(k&&FILES.has(k))return k}
+ return null}
+const fix=(f,v)=>{if(v[0]!='/'||v[1]=='/')return v;const t=resolve(f,v);return t?rel(f,t)+(v.match(/[?#].*/)||[''])[0]:v};
+function commit(list,what){
+ if(!list.length)return st('Nothing to change.');
+ if(!confirm(`${what} in ${list.length} file(s)? This edits the in-memory copy.`))return;
+ list.forEach(([p,t])=>FILES.set(p,enc.encode(t)));st(`Updated ${list.length} file(s).`);$('#dlg').close();if(cur)open(cur,true)}
+$('#rw').onclick=()=>{save();$('#dlg').showModal()};$('#dc').onclick=()=>$('#dlg').close();
+$('#r1').onclick=()=>{const out=[];let n=0;
+ for(const [p,b] of FILES){if(!/\.(html?|css|m?js)$/i.test(p))continue;const s=dec.decode(b);let c=0;
+  const t=s.replace(/\b(src|href|action|poster|data-src)(\s*=\s*)(["'])(.*?)\3/gi,(m,a,e,q,v)=>{const x=fix(p,v);if(x!=v)c++;return a+e+q+x+q})
+   .replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g,(m,q,v)=>{const x=fix(p,v);if(x!=v)c++;return`url(${q}${x}${q})`})
+   .replace(/\b(from\s*|import\s*\(?\s*)(["'])([^"']+)\2/g,(m,a,q,v)=>{const x=fix(p,v);if(x!=v)c++;return a+q+x+q});
+  if(c){out.push([p,t]);n+=c}}
+ commit(out,`Rewrite ${n} link(s)`)};
+$('#r2').onclick=()=>{const f=$('#fi').value;if(!f)return;let re;
+ try{re=new RegExp($('#rx').checked?f:f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g')}catch(e){return st('That regular expression is not valid.')}
+ const out=[];let n=0;
+ for(const [p,b] of FILES){if(!isText(p,b))continue;const s=dec.decode(b),m=s.match(re);if(m){n+=m.length;out.push([p,s.replace(re,$('#rp').value)])}}
+ commit(out,`Replace ${n} match(es)`)};
+
+/* ---------- hosting ---------- */
+function shimFn(M,P){
+ const N=a=>{const o=[];for(const s of a){if(s==='..')o.pop();else if(s&&s!=='.')o.push(s)}return o.join('/')};
+ const ext=/^([a-z][a-z0-9+.-]*:|\/\/|#)/i;
+ const R=u=>{u=String(u);if(ext.test(u))return u;const p=u.split(/[?#]/)[0],c=N([...(p[0]=='/'?[]:P.split('/').slice(0,-1)),...p.split('/')]);return M[c]||M[c.split('/').slice(1).join('/')]||u};
+ const of=window.fetch;window.fetch=(i,o)=>of(typeof i=='string'||i instanceof URL?R(i):i,o);
+ const ox=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u,...a){return ox.call(this,m,R(u),...a)};
+ const sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(k,v){if(/^(src|href|poster|data)$/.test(k)&&this.tagName!='A')v=R(v);return sa.call(this,k,v)};
+ [[HTMLImageElement,'src'],[HTMLScriptElement,'src'],[HTMLLinkElement,'href'],[HTMLMediaElement,'src'],[HTMLSourceElement,'src'],[HTMLIFrameElement,'src']].forEach(([C,k])=>{const d=Object.getOwnPropertyDescriptor(C.prototype,k);if(d&&d.set)Object.defineProperty(C.prototype,k,{...d,set(v){d.set.call(this,R(v))}})});
+ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.target)return;const h=a.getAttribute('href');if(ext.test(h))return;e.preventDefault();(window.opener||parent).postMessage({rb:1,from:P,href:h},'*')},true);
+}
+function host(page){
+ const memo=new Map(),busy=new Set(),blob=(t,m)=>URL.createObjectURL(new Blob([t],{type:m}));
+ const css=(f,s)=>s.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g,(m,q,v)=>{const u=asset(f,v);return u?`url("${u}")`:m}).replace(/@import\s+(["'])([^"']+)\1/g,(m,q,v)=>{const u=asset(f,v);return u?`@import "${u}"`:m});
+ const js=(f,s)=>s.replace(/\b(from\s*|import\s*\(?\s*)(["'])([^"']+)\2/g,(m,a,q,v)=>{const u=asset(f,v);return u?`${a}"${u}"`:m});
+ function one(t){if(memo.has(t))return memo.get(t);if(busy.has(t))return null;busy.add(t);const b=FILES.get(t),e=ext(t);let u;
+  if(e=='css')u=blob(css(t,dec.decode(b)),'text/css');else if(e=='js'||e=='mjs')u=blob(js(t,dec.decode(b)),'text/javascript');else u=blob(b,mime(t));
+  busy.delete(t);memo.set(t,u);return u}
+ function asset(f,v){const t=resolve(f,v);if(!t||/\.html?$/i.test(t))return null;const u=one(t);return u&&u+(v.match(/#.*/)||[''])[0]}
+ const d=new DOMParser().parseFromString(dec.decode(FILES.get(page)),'text/html');
+ d.querySelectorAll('base').forEach(e=>e.remove());
+ d.querySelectorAll('[src],[href],[poster],[data-src]').forEach(e=>['src','href','poster','data-src'].forEach(a=>{const v=e.getAttribute(a);if(v==null||(e.tagName=='A'&&a=='href'))return;const u=asset(page,v);if(u)e.setAttribute(a,u)}));
+ d.querySelectorAll('[srcset]').forEach(e=>e.setAttribute('srcset',e.getAttribute('srcset').replace(/([^\s,]+)(\s+[\d.]+[wx])?/g,(m,v,s)=>(asset(page,v)||v)+(s||''))));
+ d.querySelectorAll('style').forEach(e=>e.textContent=css(page,e.textContent));
+ d.querySelectorAll('[style]').forEach(e=>e.setAttribute('style',css(page,e.getAttribute('style'))));
+ d.querySelectorAll('script:not([src])[type=module]').forEach(e=>e.textContent=js(page,e.textContent));
+ const M={};
+ for(const p of FILES.keys())if(!/\.html?$/i.test(p)&&!/(^|\/)(node_modules|\.git)\//.test(p))M[p]=one(p);
+ const s=d.createElement('script');s.textContent=`(${shimFn})(${JSON.stringify(M)},${JSON.stringify(page)})`;d.head.prepend(s);
+ return blob('<!DOCTYPE html>'+d.documentElement.outerHTML,'text/html')}
+function pick(){save();const p=$('#hs').value;if(!p){st('This repo has no HTML file to host.');return null}return p}
+$('#run').onclick=()=>{const p=pick();if(!p)return;$('#fr').src=host(p);$('#hpath').textContent='Hosting '+p;$('#hostp').hidden=false};
+$('#tab').onclick=()=>{const p=pick();if(p)window.open(host(p),'_blank')};
+$('#hx').onclick=()=>{$('#hostp').hidden=true;$('#fr').src='about:blank'};
+addEventListener('message',e=>{const d=e.data;if(!d||!d.rb)return;const t=resolve(d.from,d.href);
+ if(t&&/\.html?$/i.test(t)){const u=host(t)+(d.href.match(/#.*/)||[''])[0];if(e.source===$('#fr').contentWindow){$('#fr').src=u;$('#hpath').textContent='Hosting '+t}else e.source.location.href=u}});
+</script></body></html>
