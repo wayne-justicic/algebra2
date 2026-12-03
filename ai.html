@@ -33,11 +33,8 @@ summary{cursor:pointer;padding:2px 4px;border-radius:4px}summary:hover,.f:hover{
 #pv img{max-width:100%;max-height:100%}
 #hostp{position:absolute;inset:0;background:var(--pn);display:flex;flex-direction:column;z-index:5}
 #hostp iframe{flex:1;border:0;background:#fff}
+#hostp:fullscreen #bar{display:none}
 #drop{margin:auto;text-align:center;color:var(--mu);max-width:380px;padding:20px}
-dialog{background:var(--pn);color:var(--tx);border:1px solid var(--bd);border-radius:10px;max-width:460px;padding:18px}
-dialog::backdrop{background:#0008}dialog h3{margin:0 0 4px}dialog p{color:var(--mu);margin:4px 0 10px}
-dialog label{display:block;margin:6px 0}dialog input[type=text]{width:100%}
-hr{border:0;border-top:1px solid var(--bd);margin:14px 0}
 @media(max-width:700px){aside{width:100%;max-height:35vh}main{flex-direction:column}}
 </style></head><body>
 <header>
@@ -45,7 +42,6 @@ hr{border:0;border-top:1px solid var(--bd);margin:14px 0}
 <input id="url" placeholder="owner/repo or https://github.com/owner/repo/tree/branch" spellcheck="false">
 <button class="p" id="get">Download repo</button>
 <button id="up">Open .zip</button><input type="file" id="zf" accept=".zip" hidden>
-<button id="rw">Rewrite links</button>
 <select id="hs" title="HTML file to host"></select>
 <button id="run">Host</button><button id="tab">Host in tab</button>
 <button id="zip">Save as .zip</button>
@@ -60,20 +56,8 @@ hr{border:0;border-top:1px solid var(--bd);margin:14px 0}
 <div id="edw" hidden><pre id="gut"></pre><textarea id="ed" spellcheck="false" wrap="off"></textarea></div>
 <div id="pv"><div id="drop">Enter a GitHub repo above, or drop a .zip here. Files stay in this tab's memory and are gone when you close it, so save a .zip before leaving.</div></div>
 </section>
-<div id="hostp" hidden><div id="bar"><span id="hpath" class="mono" style="flex:1"></span><span style="color:var(--mu)">Runs the repo's own code, so only host repos you trust.</span><button id="hx">Close</button></div><iframe id="fr"></iframe></div>
+<div id="hostp" hidden><div id="bar"><span id="hpath" class="mono" style="flex:1"></span><span style="color:var(--mu)">Runs the repo's own code, so only host repos you trust.</span><button id="fs">Fullscreen</button><button id="hx">Close</button></div><iframe id="fr"></iframe></div>
 </main>
-<dialog id="dlg">
-<h3>Rewrite links</h3>
-<p>Edits the files in memory. Use it when a web app expects to live at a server root or under a path like /repo-name/.</p>
-<button class="p" id="r1">Make /absolute links relative</button>
-<p>Rewrites src, href, url() and import paths in HTML, CSS and JS that point at files in this repo, including GitHub Pages prefixes.</p>
-<hr>
-<label>Find<input type="text" id="fi" class="mono"></label>
-<label>Replace with<input type="text" id="rp" class="mono"></label>
-<label><input type="checkbox" id="rx"> Regular expression</label>
-<button id="r2">Replace in all text files</button>
-<hr><button id="dc">Close</button>
-</dialog>
 <script>
 const $=s=>document.querySelector(s),enc=new TextEncoder(),dec=new TextDecoder();
 let FILES=new Map(),cur=null,dirty=false,name='repo';
@@ -85,7 +69,6 @@ const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const st=m=>$('#st').textContent=m;
 const dl=(b,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()};
 const N=a=>{const o=[];for(const s of a){if(s==='..')o.pop();else if(s&&s!=='.')o.push(s)}return o.join('/')};
-const rel=(f,t)=>{const a=f.split('/').slice(0,-1),b=t.split('/');while(a.length&&b.length>1&&a[0]===b[0]){a.shift();b.shift()}return(a.length?'../'.repeat(a.length):'./')+b.join('/')};
 
 /* ---------- load ---------- */
 async function loadZip(buf,n){
@@ -147,7 +130,7 @@ $('#rm').onclick=()=>{if(!cur||!confirm('Delete '+cur+'?'))return;FILES.delete(c
 $('#dlf').onclick=()=>cur&&dl(new Blob([FILES.get(cur)],{type:mime(cur)}),cur.split('/').pop());
 $('#zip').onclick=async()=>{if(!FILES.size)return;save();const z=new JSZip();FILES.forEach((b,p)=>z.file(p,b));st('Building zip…');dl(await z.generateAsync({type:'blob'}),name+'.zip');st('Saved '+name+'.zip')};
 
-/* ---------- link rewriting ---------- */
+/* ---------- path resolving ---------- */
 function resolve(f,v){
  if(!v||/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(v))return null;
  let p=v.split(/[?#]/)[0];try{p=decodeURIComponent(p)}catch(e){}
@@ -155,24 +138,6 @@ function resolve(f,v){
  if(abs)c.push(N(p.split('/').slice(2)));
  for(const x of c)for(const s of ['','.html','.js','.mjs','/index.html','/index.js']){const k=x?x+s:s.replace(/^\//,'');if(k&&FILES.has(k))return k}
  return null}
-const fix=(f,v)=>{if(v[0]!='/'||v[1]=='/')return v;const t=resolve(f,v);return t?rel(f,t)+(v.match(/[?#].*/)||[''])[0]:v};
-function commit(list,what){
- if(!list.length)return st('Nothing to change.');
- if(!confirm(`${what} in ${list.length} file(s)? This edits the in-memory copy.`))return;
- list.forEach(([p,t])=>FILES.set(p,enc.encode(t)));st(`Updated ${list.length} file(s).`);$('#dlg').close();if(cur)open(cur,true)}
-$('#rw').onclick=()=>{save();$('#dlg').showModal()};$('#dc').onclick=()=>$('#dlg').close();
-$('#r1').onclick=()=>{const out=[];let n=0;
- for(const [p,b] of FILES){if(!/\.(html?|css|m?js)$/i.test(p))continue;const s=dec.decode(b);let c=0;
-  const t=s.replace(/\b(src|href|action|poster|data-src)(\s*=\s*)(["'])(.*?)\3/gi,(m,a,e,q,v)=>{const x=fix(p,v);if(x!=v)c++;return a+e+q+x+q})
-   .replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g,(m,q,v)=>{const x=fix(p,v);if(x!=v)c++;return`url(${q}${x}${q})`})
-   .replace(/\b(from\s*|import\s*\(?\s*)(["'])([^"']+)\2/g,(m,a,q,v)=>{const x=fix(p,v);if(x!=v)c++;return a+q+x+q});
-  if(c){out.push([p,t]);n+=c}}
- commit(out,`Rewrite ${n} link(s)`)};
-$('#r2').onclick=()=>{const f=$('#fi').value;if(!f)return;let re;
- try{re=new RegExp($('#rx').checked?f:f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g')}catch(e){return st('That regular expression is not valid.')}
- const out=[];let n=0;
- for(const [p,b] of FILES){if(!isText(p,b))continue;const s=dec.decode(b),m=s.match(re);if(m){n+=m.length;out.push([p,s.replace(re,$('#rp').value)])}}
- commit(out,`Replace ${n} match(es)`)};
 
 /* ---------- hosting ---------- */
 function shimFn(M,P){
@@ -207,6 +172,7 @@ function host(page){
 function pick(){save();const p=$('#hs').value;if(!p){st('This repo has no HTML file to host.');return null}return p}
 $('#run').onclick=()=>{const p=pick();if(!p)return;$('#fr').src=host(p);$('#hpath').textContent='Hosting '+p;$('#hostp').hidden=false};
 $('#tab').onclick=()=>{const p=pick();if(p)window.open(host(p),'_blank')};
+$('#fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('#hostp').requestFullscreen();
 $('#hx').onclick=()=>{$('#hostp').hidden=true;$('#fr').src='about:blank'};
 addEventListener('message',e=>{const d=e.data;if(!d||!d.rb)return;const t=resolve(d.from,d.href);
  if(t&&/\.html?$/i.test(t)){const u=host(t)+(d.href.match(/#.*/)||[''])[0];if(e.source===$('#fr').contentWindow){$('#fr').src=u;$('#hpath').textContent='Hosting '+t}else e.source.location.href=u}});
