@@ -5,6 +5,7 @@
 <style>
 :root{--bg:#e9eef2;--pn:#fff;--tx:#18232b;--mu:#66767f;--bd:#cfd8de;--ac:#0b7a75;--ac2:#d8f1ee;--ct:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#11171c;--pn:#182027;--tx:#e3ecf0;--mu:#8b9ba4;--bd:#2a353d;--ac:#5fd3c9;--ac2:#183a3a;--ct:#0b1114}}
+[hidden]{display:none!important}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{font:13px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--tx);display:flex;flex-direction:column}
 .mono,#ed,#gut{font:12.5px/1.6 ui-monospace,"Cascadia Code",Menlo,Consolas,monospace}
@@ -56,7 +57,7 @@ summary{cursor:pointer;padding:2px 4px;border-radius:4px}summary:hover,.f:hover{
 <div id="edw" hidden><pre id="gut"></pre><textarea id="ed" spellcheck="false" wrap="off"></textarea></div>
 <div id="pv"><div id="drop">Enter a GitHub repo above, or drop a .zip here. Files stay in this tab's memory and are gone when you close it, so save a .zip before leaving.</div></div>
 </section>
-<div id="hostp" hidden><div id="bar"><span id="hpath" class="mono" style="flex:1"></span><span style="color:var(--mu)">Runs the repo's own code, so only host repos you trust.</span><button id="fs">Fullscreen</button><button id="hx">Close</button></div><iframe id="fr"></iframe></div>
+<div id="hostp" hidden><div id="bar"><span id="hpath" class="mono" style="flex:1"></span><span style="color:var(--mu)">Runs the repo's own code, so only host repos you trust.</span><button id="fs">Fullscreen</button><button id="hx">Close</button></div><iframe id="fr" allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"></iframe></div>
 </main>
 <script>
 const $=s=>document.querySelector(s),enc=new TextEncoder(),dec=new TextDecoder();
@@ -88,7 +89,7 @@ async function fetchRepo(){
  for(const u of urls){try{const res=await fetch(u);if(res.ok)return await loadZip(await res.arrayBuffer(),r)}catch(e){}}
  st('Download failed. Check the name (private repos are not supported) or your connection, or use Open .zip instead.');
 }
-$('#get').onclick=fetchRepo;$('#url').onkeydown=e=>e.key=='Enter'&&fetchRepo();
+$('#get').onclick=fetchRepo;$('#url').onkeydown=e=>{if(e.key=='Enter')fetchRepo()};
 $('#up').onclick=()=>$('#zf').click();
 $('#zf').onchange=async e=>{const f=e.target.files[0];if(f)await loadZip(await f.arrayBuffer(),f.name.replace(/\.zip$/i,''))};
 addEventListener('dragover',e=>e.preventDefault());
@@ -170,9 +171,11 @@ function host(page){
  const s=d.createElement('script');s.textContent=`(${shimFn})(${JSON.stringify(M)},${JSON.stringify(page)})`;d.head.prepend(s);
  return blob('<!DOCTYPE html>'+d.documentElement.outerHTML,'text/html')}
 function pick(){save();const p=$('#hs').value;if(!p){st('This repo has no HTML file to host.');return null}return p}
-$('#run').onclick=()=>{const p=pick();if(!p)return;$('#fr').src=host(p);$('#hpath').textContent='Hosting '+p;$('#hostp').hidden=false};
+$('#run').onclick=()=>{const p=pick();if(!p)return;$('#fr').src=host(p);$('#hpath').textContent='Hosting '+p;$('#hostp').hidden=false;$('#run').blur();setTimeout(ff,50)};
 $('#tab').onclick=()=>{const p=pick();if(p)window.open(host(p),'_blank')};
 $('#fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('#hostp').requestFullscreen();
+const ff=()=>{try{$('#fr').contentWindow.focus()}catch(e){}};
+$('#fr').onload=ff;document.addEventListener('fullscreenchange',()=>setTimeout(ff,50));$('#hostp').addEventListener('mouseenter',ff);
 $('#hx').onclick=()=>{$('#hostp').hidden=true;$('#fr').src='about:blank'};
 addEventListener('message',e=>{const d=e.data;if(!d||!d.rb)return;const t=resolve(d.from,d.href);
  if(t&&/\.html?$/i.test(t)){const u=host(t)+(d.href.match(/#.*/)||[''])[0];if(e.source===$('#fr').contentWindow){$('#fr').src=u;$('#hpath').textContent='Hosting '+t}else e.source.location.href=u}});
